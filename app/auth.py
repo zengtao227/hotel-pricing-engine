@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 import streamlit as st
 
-from src.security_controls import client_key_from_request, env_flag, is_loopback_ip
+from src.security_controls import client_key_from_request, env_flag
 
 
 _AUTH_FAILURES: dict[str, tuple[int, float]] = {}
@@ -17,16 +17,13 @@ _AUTH_MAX_ATTEMPTS = 5
 _AUTH_LOCKOUT_SECONDS = 60.0
 
 
-def unauthenticated_access_allowed(
-    ip_address: object | None,
-    environ: Mapping[str, str] | None = None,
-) -> bool:
-    if env_flag("HOTEL_ALLOW_UNAUTHENTICATED", environ):
-        return True
-    return env_flag("HOTEL_ALLOW_LOCAL_UNAUTHENTICATED", environ) and is_loopback_ip(ip_address)
+def unauthenticated_access_allowed(environ: Mapping[str, str] | None = None) -> bool:
+    return env_flag("HOTEL_ALLOW_UNAUTHENTICATED", environ)
 
 
 def _request_ip() -> object | None:
+    # Rate-limit key only, never a reason to let someone in: behind a local proxy
+    # Streamlit takes this from X-Forwarded-For, and it is None for real localhost.
     try:
         return st.context.ip_address
     except Exception:
@@ -71,14 +68,13 @@ def clear_auth_failures(key: str) -> None:
 def require_auth() -> None:
     """Password gate controlled by HOTEL_APP_PASSWORD.
 
-    Public requests fail closed unless HOTEL_APP_PASSWORD is set or
-    HOTEL_ALLOW_UNAUTHENTICATED=1 is explicitly used. Local development without
-    a password also requires HOTEL_ALLOW_LOCAL_UNAUTHENTICATED=1 because a
-    reverse proxy can make public requests appear as 127.0.0.1 to Streamlit.
+    Requests fail closed unless HOTEL_APP_PASSWORD is set or
+    HOTEL_ALLOW_UNAUTHENTICATED=1 is explicitly used. There is no exception for
+    local visitors, because the app cannot reliably tell who is local.
     """
     password: str = os.environ.get("HOTEL_APP_PASSWORD", "")
     if not password:
-        if unauthenticated_access_allowed(_request_ip()):
+        if unauthenticated_access_allowed():
             return
         st.error("HOTEL_APP_PASSWORD is required for access.")
         st.stop()

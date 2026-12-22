@@ -6,7 +6,7 @@
 - **项目路径**：`/data/projects/hotel-pricing-engine`
 - **访问地址**：`https://hotel.zengsg.dpdns.org`
 - **运行方式**：systemd 服务 `hotel-pricing-engine.service`
-- **认证**：公网访问默认需要 `HOTEL_APP_PASSWORD`；只有显式设置 `HOTEL_ALLOW_UNAUTHENTICATED=1` 才可开放纯 Demo；本地无密码调试也必须显式设置 `HOTEL_ALLOW_LOCAL_UNAUTHENTICATED=1`
+- **认证**：默认需要 `HOTEL_APP_PASSWORD`；只有显式设置 `HOTEL_ALLOW_UNAUTHENTICATED=1` 才不要密码，用于纯 Demo 或本地调试（本地调试时加 `--server.address 127.0.0.1`，只让本机连进来）
 
 ## systemd 服务
 
@@ -119,9 +119,9 @@ sudo systemctl daemon-reload
 sudo systemctl restart hotel-pricing-engine
 ```
 
-未设置 `HOTEL_APP_PASSWORD` 时，应用会默认拒绝访问。若要本地无密码调试，必须显式设置 `HOTEL_ALLOW_LOCAL_UNAUTHENTICATED=1`；若确实要开放纯 Demo 站，必须显式设置 `HOTEL_ALLOW_UNAUTHENTICATED=1`，且不得上传真实客户数据。
+未设置 `HOTEL_APP_PASSWORD` 时，应用会默认拒绝访问。若确实要开放纯 Demo 站，必须显式设置 `HOTEL_ALLOW_UNAUTHENTICATED=1`，且不得上传真实客户数据。本地无密码调试用同一个开关，启动时加 `--server.address 127.0.0.1`，只让本机连进来。
 
-> 注意：应用部署在 Caddy `reverse_proxy` 后时，Streamlit 看到的连接来源可能是 `127.0.0.1`。因此不能把 `127.0.0.1` 自动视为安全本地访问，必须使用上面的显式 opt-in。
+> 注意：应用没有“本机免登录”。部署在代理后面时，Streamlit 的 `st.context.ip_address` 取自 `X-Forwarded-For`，可能被伪造；真正的本机访问反而返回空值，所以不能用它决定是否放行。旧开关 `HOTEL_ALLOW_LOCAL_UNAUTHENTICATED` 已移除，设了也不起作用。
 
 **方案二：Caddy basic_auth（网络层加固）**
 
@@ -186,6 +186,10 @@ sudo systemctl reload caddy
 > ```
 > 启用后，应用只有在自身看到的连接来源是 loopback（例如 Caddy -> Streamlit 的 `127.0.0.1`）时，
 > 才会用这些代理头作为登录限速 key；直接公网 IP 连接仍以 `st.context.ip_address` 为准。
+>
+> 不启用时也要注意：Streamlit 1.58 会把本机代理传来的 `X-Forwarded-For` 当作访客 IP，登录限速同样会用到它。
+> 所以代理必须忽略或覆盖客户端自带的这个头，否则访客不断换地址就能躲过锁定。
+> Caddy 没有配置 `trusted_proxies` 时默认就会忽略它；换用其他代理或端口转发前，先确认这一点。
 
 ---
 
@@ -344,7 +348,7 @@ sudo systemctl reload caddy
 推荐做法：
 - 对销售演示使用 `HOTEL_APP_PASSWORD`
 - 需要完全公开的纯 Demo 站时，显式设置 `HOTEL_ALLOW_UNAUTHENTICATED=1`
-- 需要本地无密码开发时，显式设置 `HOTEL_ALLOW_LOCAL_UNAUTHENTICATED=1`
+- 需要本地无密码开发时，同样设置 `HOTEL_ALLOW_UNAUTHENTICATED=1`，并用 `--server.address 127.0.0.1` 启动
 - 公开 Demo 站只使用内置数据，不上传真实酒店 CSV
 
 ---
